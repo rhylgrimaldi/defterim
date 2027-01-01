@@ -44,7 +44,7 @@ function ymd(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0'
 function el(tag,txt,cls){const e=document.createElement(tag);if(txt)e.textContent=txt;if(cls)e.className=cls;return e}
 function btn(t,fn,cls){const b=el('button',t,cls);b.type='button';b.onclick=fn;return b}
 T.forEach(t=>$('type').append(new Option(t)));
-function render(){
+function render(){items.forEach(x=>{if(!D.includes(x.type)&&x.type!=='Alışveriş')x.done=false});
 $('tabs').replaceChildren(...['Takvim',...T].map(t=>btn(t,()=>{tab=t;render()},t===tab?'on':'')));
 $('calbox').hidden=tab!=='Takvim';$('impbox').hidden=tab!=='Film'||$('add').disabled;
 const y=cur.getFullYear(),m=cur.getMonth();$('month').textContent=cur.toLocaleDateString('tr-TR',{month:'long',year:'numeric'});
@@ -62,7 +62,7 @@ if(x.text){const t=el('div');t.style.whiteSpace='pre-wrap';x.text.split(/(https?
 if(x.photo){const i=el('img');i.src=x.photo;c.append(i)}
 if(x.audio){const a=el('audio');a.controls=true;a.src=x.audio;c.append(a)}
 const r=el('div','','row');
-r.append(btn(x.done?'↩ Geri al':'✓ Tamam',()=>put({...x,done:!x.done})),btn('Düzenle',()=>open(x)));
+if(D.includes(x.type)||x.type==='Alışveriş')r.append(btn(x.done?'↩ Geri al':'✓ Tamam',()=>put({...x,done:!x.done})));r.append(btn('Düzenle',()=>open(x)));
 const del=btn('Sil',async()=>{if(del.textContent==='Sil'){del.textContent='Emin misin?';return}
 try{await deleteDoc(doc(db,path,x.id))}catch(e){fail(e)}});
 r.append(del);if(x.when)r.append(btn('⏰ Telefon takvimine',()=>ics(x)));c.append(r);return c}
