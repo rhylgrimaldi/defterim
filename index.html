@@ -23,9 +23,10 @@ form>input,form>textarea,form>select{width:100%;margin:4px 0}[hidden]{display:no
 <h2 style="margin:4px 0">Defterim</h2><div id="st" class="mu">Yükleniyor…</div>
 <div class="row"><button id="login" class="pri" hidden>Google ile giriş yap</button></div>
 <div class="row" id="tabs"></div>
+<div class="row" id="subs" hidden></div>
 <div id="calbox"><div class="row"><button id="prev">‹</button><b id="month" style="flex:1;text-align:center"></b><button id="next">›</button></div><div id="cal"></div></div>
 <div class="row"><button class="pri" id="add" disabled>+ Yeni kayıt</button></div>
-<div class="row" id="impbox" hidden><label>Letterboxd CSV dosyalarını seç: <input id="imp" type="file" accept=".csv" multiple></label></div>
+<div class="row" id="impbox" hidden><label><span id="implbl"></span> <input id="imp" type="file" accept=".csv" multiple></label></div>
 <form id="f" class="it" hidden>
 <select id="type"></select><input id="title" placeholder="Başlık" required><textarea id="text" rows="3" placeholder="Not"></textarea>
 <div id="whenbox"><label class="mu">Tarih / saat</label><input id="when" type="date" style="width:100%"><label class="mu">Saat (isteğe bağlı, boşsa tüm gün)</label><input id="time" type="time" style="width:100%"></div>
@@ -37,23 +38,23 @@ form>input,form>textarea,form>select{width:100%;margin:4px 0}[hidden]{display:no
 import{initializeApp}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import{getAuth,GoogleAuthProvider,signInWithPopup,onAuthStateChanged}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import{getFirestore,collection,doc,setDoc,deleteDoc,onSnapshot}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
-const $=id=>document.getElementById(id),D=['Hatırlatıcı','Yapılacak'],T=['Hatırlatıcı','Not','Yapılacak','Alışveriş','Film','Dizi','Şarkı'];
-let items=[],unsub,tab='Takvim',day='',cur=new Date(),db,edit=null,audio='',mr,path;
+const $=id=>document.getElementById(id),D=['Hatırlatıcı','Yapılacak'],T=['Hatırlatıcı','Not','Yapılacak','Alışveriş','Film','Dizi','Şarkı','Film Önerisi'];
+let items=[],unsub,rec=false,tab='Takvim',day='',cur=new Date(),db,edit=null,audio='',mr,path;
 const rung=new Set();
 function ymd(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function el(tag,txt,cls){const e=document.createElement(tag);if(txt)e.textContent=txt;if(cls)e.className=cls;return e}
 function btn(t,fn,cls){const b=el('button',t,cls);b.type='button';b.onclick=fn;return b}
 T.forEach(t=>$('type').append(new Option(t)));
 function render(){items.forEach(x=>{if(!D.includes(x.type)&&x.type!=='Alışveriş')x.done=false});
-$('tabs').replaceChildren(...['Takvim',...T].map(t=>btn(t,()=>{tab=t;render()},t===tab?'on':'')));
-$('calbox').hidden=tab!=='Takvim';$('impbox').hidden=tab!=='Film'||$('add').disabled;
+$('tabs').replaceChildren(...['Takvim',...T.filter(t=>t!=='Film Önerisi')].map(t=>btn(t,()=>{tab=t;render()},t===tab?'on':'')));
+$('calbox').hidden=tab!=='Takvim';$('subs').hidden=tab!=='Film';$('subs').replaceChildren(btn('İzlediklerim',()=>{rec=false;render()},rec?'':'on'),btn('Öneriler',()=>{rec=true;render()},rec?'on':''));$('implbl').textContent=tab==='Şarkı'?'Exportify CSV dosyalarını seç:':'Letterboxd CSV dosyalarını seç:';$('impbox').hidden=!(tab==='Şarkı'||(tab==='Film'&&!rec))||$('add').disabled;
 const y=cur.getFullYear(),m=cur.getMonth();$('month').textContent=cur.toLocaleDateString('tr-TR',{month:'long',year:'numeric'});
 const cells=['Pt','Sa','Ça','Pe','Cu','Ct','Pz'].map(s=>el('span',s,'mu'));
 for(let i=(new Date(y,m,1).getDay()+6)%7;i>0;i--)cells.push(el('span'));
 for(let d=1;d<=new Date(y,m+1,0).getDate();d++){const k=ymd(new Date(y,m,d));
 cells.push(btn(d,()=>{day=day===k?'':k;render()},(k===day?'on ':'')+(items.some(x=>x.when&&x.when.startsWith(k))?'has':'')))}
 $('cal').replaceChildren(...cells);
-const L=items.filter(x=>tab==='Takvim'?(x.when||'').startsWith(day||ymd(cur).slice(0,7)):x.type===tab).sort((a,b)=>(a.done-b.done)||(a.when||'9').localeCompare(b.when||'9')||a.title.localeCompare(b.title,'tr'));
+const L=items.filter(x=>tab==='Takvim'?(x.when||'').startsWith(day||ymd(cur).slice(0,7)):x.type===(tab==='Film'&&rec?'Film Önerisi':tab)).sort((a,b)=>(a.done-b.done)||(a.when||'9').localeCompare(b.when||'9')||a.title.localeCompare(b.title,'tr'));
 $('list').replaceChildren(...L.map(card));
 if(!L.length)$('list').append(el('p','Burada henüz kayıt yok.','mu'))}
 function card(x){const c=el('div','','it'+(x.done?' done':''));
@@ -69,7 +70,7 @@ r.append(del);if(x.when)r.append(btn('⏰ Telefon takvimine',()=>ics(x)));c.appe
 function fail(e){$('st').textContent='İşlem yapılamadı: '+(e.message||e.code||e)}
 async function put(x){const{id,...d}=x;try{await setDoc(doc(db,path,id),d);return true}catch(e){fail(e);return false}}
 function open(x){edit=x;audio=x?x.audio||'':'';$('f').reset();$('f').hidden=false;
-$('type').value=x?(T.includes(x.type)?x.type:'Hatırlatıcı'):T.includes(tab)?tab:'Hatırlatıcı';$('title').value=x?x.title:'';$('text').value=x?x.text:'';
+$('type').value=x?(T.includes(x.type)?x.type:'Hatırlatıcı'):tab==='Film'&&rec?'Film Önerisi':T.includes(tab)?tab:'Hatırlatıcı';$('title').value=x?x.title:'';$('text').value=x?x.text:'';
 hint();const w=x?x.when||'':tab==='Takvim'?day||ymd(new Date()):'';$('when').value=w.slice(0,10);$('time').value=w.slice(11,16);$('prevA').hidden=!audio;$('prevA').src=audio;$('f').scrollIntoView()}
 $('add').onclick=()=>open(null);
 function stop(){if(mr&&mr.state==='recording')mr.stop()}
@@ -98,13 +99,18 @@ if(q){if(c!=='"')v+=c;else if(s[i+1]==='"'){v+=c;i++}else q=false}else if(c==='"
 if(v||R.at(-1).length)R.at(-1).push(v);const[H,...B]=R.filter(r=>r.length);return B.map(r=>Object.fromEntries(H.map((k,i)=>[k,r[i]||''])))}
 $('imp').onchange=async()=>{try{const M=new Map();
 for(const file of $('imp').files){if(/watchlist/i.test(file.name))continue;
-for(const r of csv(await file.text())){if(!r.Name)continue;const k=r.Name+'|'+(r.Year||''),m=M.get(k)||{name:r.Name,year:r.Year,rating:'',seen:'',review:''};
+const rows=csv(await file.text());
+if(rows[0]&&rows[0]['Track Name']){let i=0;for(const r of rows){const t=(r['Track URI']||'').split(':').pop();if(!/^\w+$/.test(t))continue;alertMsg(file.name+': '+(++i)+'/'+rows.length);
+if(!await put({id:'sp_'+t,type:'Şarkı',title:r['Track Name']+' – '+(r['Artist Name(s)']||''),text:'Liste: '+file.name.replace(/\.csv$/i,'')+'\nhttps://open.spotify.com/track/'+t,when:'',photo:'',audio:'',done:false}))return}continue}
+for(const r of rows){if(!r.Name)continue;const k=r.Name+'|'+(r.Year||''),m=M.get(k)||{name:r.Name,year:r.Year,rating:'',seen:'',review:''};
 m.rating=r.Rating||m.rating;m.seen=r['Watched Date']||m.seen;m.review=r.Review||m.review;M.set(k,m)}}
 let n=0;for(const[k,m]of M){const id='lb_'+encodeURIComponent(k).replace(/\./g,'%2E').slice(0,300);
 const text=[m.rating&&'Puanım: '+m.rating+'/5',m.seen&&'İzleme: '+m.seen,m.review].filter(Boolean).join('\n');
 alertMsg('Aktarılıyor: '+(++n)+'/'+M.size);
 if(!await put({id,type:'Film',title:m.name+(m.year?' ('+m.year+')':''),text,when:'',photo:'',audio:'',done:false}))return}
-alertMsg(n+' film aktarıldı.')}catch(e){fail(e)}$('imp').value=''};
+alertMsg(n?n+' film aktarıldı.':'Aktarma tamamlandı.')}catch(e){fail(e)}$('imp').value=''};
+function seed(){try{if(localStorage.getItem('seed1'))return;localStorage.setItem('seed1','1')}catch(e){}
+if(!items.some(x=>x.id==='rec_synecdoche'))put({id:'rec_synecdoche',type:'Film Önerisi',title:'Synecdoche, New York (2008)',text:'Zihin oyunu ve melankoli tarafına uyuyor: Fight Club, Dark City ve Manchester by the Sea sevenlere.',when:'',photo:'',audio:'',done:false})}
 function hint(){$('whenbox').hidden=!D.includes($('type').value)&&!(edit&&edit.when);$('text').placeholder={Film:'Bende uyandırdıkları',Dizi:'Kim önerdi, neden?','Şarkı':'Şarkı linki'}[$('type').value]||'Not'}
 $('type').onchange=hint;
 async function shrink(file){const b=await createImageBitmap(file),k=Math.min(1,1000/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=b.width*k;c.height=b.height*k;c.getContext('2d').drawImage(b,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.7)}
@@ -114,6 +120,6 @@ $('login').onclick=()=>signInWithPopup(auth,new GoogleAuthProvider()).catch(fail
 onAuthStateChanged(auth,u=>{if(unsub)unsub();items=[];$('login').hidden=!!u;$('add').disabled=true;render();
 if(!u){alertMsg('Giriş yap.');return}
 path='users/'+u.uid+'/items';
-unsub=onSnapshot(collection(db,path),s=>{items=s.docs.map(d=>({...d.data(),id:d.id}));$('add').disabled=false;$('st').textContent='';render()},fail)});
+unsub=onSnapshot(collection(db,path),s=>{items=s.docs.map(d=>({...d.data(),id:d.id}));$('add').disabled=false;$('st').textContent='';render();seed()},fail)});
 render();
 </script></body></html>
