@@ -27,7 +27,7 @@ form>input,form>textarea,form>select{width:100%;margin:4px 0}[hidden]{display:no
 <div class="row"><button class="pri" id="add" disabled>+ Yeni kayıt</button></div>
 <form id="f" class="it" hidden>
 <select id="type"></select><input id="title" placeholder="Başlık" required><textarea id="text" rows="3" placeholder="Not"></textarea>
-<div id="whenbox"><label class="mu">Tarih / saat</label><input id="when" type="datetime-local" style="width:100%"></div>
+<div id="whenbox"><label class="mu">Tarih / saat</label><input id="when" type="date" style="width:100%"><label class="mu">Saat (isteğe bağlı, boşsa tüm gün)</label><input id="time" type="time" style="width:100%"></div>
 <div id="media"><label class="mu">Fotoğraf</label><input id="photo" type="file" accept="image/*">
 <div class="row"><button type="button" id="rec">🎙 Ses kaydet (en fazla 30 sn)</button></div><audio id="prevA" controls hidden></audio></div>
 <div class="row"><button class="pri" id="save">Kaydet</button><button type="button" id="cancel">Vazgeç</button></div></form>
@@ -56,7 +56,7 @@ const L=items.filter(x=>tab==='Takvim'?(x.when||'').startsWith(day||ymd(cur).sli
 $('list').replaceChildren(...L.map(card));
 if(!L.length)$('list').append(el('p','Burada henüz kayıt yok.','mu'))}
 function card(x){const c=el('div','','it'+(x.done?' done':''));
-c.append(el('b',x.title),el('div',x.type+(x.when?' · '+new Date(x.when).toLocaleString('tr-TR',{dateStyle:'medium',timeStyle:'short'}):''),'mu'));
+c.append(el('b',x.title),el('div',x.type+(x.when?' · '+new Date(x.when.length>10?x.when:x.when+'T00:00').toLocaleString('tr-TR',x.when.length>10?{dateStyle:'medium',timeStyle:'short'}:{dateStyle:'medium'})+(x.when.length>10?'':' · Tüm gün'):''),'mu'));
 if(x.text){const t=el('div');t.style.whiteSpace='pre-wrap';x.text.split(/(https?:\/\/\S+)/).forEach((p,i)=>{if(i%2){const a=el('a',p);a.href=p;a.target='_blank';a.rel='noopener';t.append(a)}else t.append(p)});c.append(t)}
 if(x.photo){const i=el('img');i.src=x.photo;c.append(i)}
 if(x.audio){const a=el('audio');a.controls=true;a.src=x.audio;c.append(a)}
@@ -69,7 +69,7 @@ function fail(e){$('st').textContent='İşlem yapılamadı: '+(e.message||e.code
 async function put(x){const{id,...d}=x;try{await setDoc(doc(db,path,id),d);return true}catch(e){fail(e);return false}}
 function open(x){edit=x;audio=x?x.audio||'':'';$('f').reset();$('f').hidden=false;
 $('type').value=x?x.type:T.includes(tab)?tab:'Hatırlatıcı';$('title').value=x?x.title:'';$('text').value=x?x.text:'';
-hint();$('when').value=x?x.when:tab==='Takvim'?(day||ymd(new Date()))+'T09:00':'';$('prevA').hidden=!audio;$('prevA').src=audio;$('f').scrollIntoView()}
+hint();const w=x?x.when||'':tab==='Takvim'?day||ymd(new Date()):'';$('when').value=w.slice(0,10);$('time').value=w.slice(11,16);$('prevA').hidden=!audio;$('prevA').src=audio;$('f').scrollIntoView()}
 $('add').onclick=()=>open(null);
 function stop(){if(mr&&mr.state==='recording')mr.stop()}
 $('cancel').onclick=()=>{stop();$('f').hidden=true};
@@ -86,12 +86,12 @@ function alertMsg(m){$('st').textContent=m}
 $('f').onsubmit=async e=>{e.preventDefault();if(mr&&mr.state==='recording')return alertMsg('Önce kaydı durdur.');
 $('save').disabled=true;let photo=edit?edit.photo||'':'';
 try{const p=$('photo').files[0];if(p)photo=await shrink(p)}catch(err){fail(err);$('save').disabled=false;return}
-const ok=await put({id:edit?edit.id:'n'+Date.now()+Math.random().toString(36).slice(2,6),type:$('type').value,title:$('title').value,text:$('text').value,when:$('whenbox').hidden?'':$('when').value,photo,audio,done:edit?edit.done:false});
+const ok=await put({id:edit?edit.id:'n'+Date.now()+Math.random().toString(36).slice(2,6),type:$('type').value,title:$('title').value,text:$('text').value,when:$('whenbox').hidden||!$('when').value?'':$('when').value+($('time').value?'T'+$('time').value:''),photo,audio,done:edit?edit.done:false});
 $('save').disabled=false;if(ok){$('f').hidden=true;alertMsg('Kaydedildi.')}};
-async function ics(x){const f=d=>d.toISOString().replace(/[-:]|\.\d{3}/g,''),s=new Date(x.when),esc=t=>t.replace(/[\\;,]/g,'\\$&').replace(/\r?\n/g,'\\n');
-const data=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Defterim//TR','BEGIN:VEVENT','UID:'+x.id,'DTSTAMP:'+f(new Date()),'DTSTART:'+f(s),'DTEND:'+f(new Date(+s+36e5)),'SUMMARY:'+esc(x.title),'DESCRIPTION:'+esc(x.text||''),'BEGIN:VALARM','TRIGGER:-PT15M','ACTION:DISPLAY','DESCRIPTION:'+esc(x.title),'END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n');
+async function ics(x){const f=d=>d.toISOString().replace(/[-:]|\.\d{3}/g,''),all=x.when.length===10,s=new Date(all?x.when+'T00:00':x.when),next=new Date(s.getFullYear(),s.getMonth(),s.getDate()+1),esc=t=>t.replace(/[\\;,]/g,'\\$&').replace(/\r?\n/g,'\\n');
+const data=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Defterim//TR','BEGIN:VEVENT','UID:'+x.id,'DTSTAMP:'+f(new Date()),all?'DTSTART;VALUE=DATE:'+x.when.replace(/-/g,''):'DTSTART:'+f(s),all?'DTEND;VALUE=DATE:'+ymd(next).replace(/-/g,''):'DTEND:'+f(new Date(+s+36e5)),'SUMMARY:'+esc(x.title),'DESCRIPTION:'+esc(x.text||''),'BEGIN:VALARM','TRIGGER:-PT15M','ACTION:DISPLAY','DESCRIPTION:'+esc(x.title),'END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n');
 try{const a=el('a');a.href=URL.createObjectURL(new Blob([data],{type:'text/calendar'}));a.download='hatirlatma.ics';a.click()}catch(e){fail(e)}}
-setInterval(()=>{const n=Date.now();items.forEach(x=>{const t=+new Date(x.when),k=x.id+x.when;if(x.when&&!x.done&&t<=n&&n-t<36e5&&!rung.has(k)){rung.add(k);alertMsg('🔔 Hatırlatma: '+x.title)}})},15000);
+setInterval(()=>{const n=Date.now();items.forEach(x=>{const t=+new Date(x.when),k=x.id+x.when;if(x.when.length>10&&!x.done&&t<=n&&n-t<36e5&&!rung.has(k)){rung.add(k);alertMsg('🔔 Hatırlatma: '+x.title)}})},15000);
 function hint(){$('whenbox').hidden=!D.includes($('type').value)&&!(edit&&edit.when);$('text').placeholder={Film:'Bende uyandırdıkları',Dizi:'Kim önerdi, neden?','Şarkı':'Şarkı linki'}[$('type').value]||'Not'}
 $('type').onchange=hint;
 async function shrink(file){const b=await createImageBitmap(file),k=Math.min(1,1000/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=b.width*k;c.height=b.height*k;c.getContext('2d').drawImage(b,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.7)}
