@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Defterim</title>
+<link rel="manifest" href="manifest.json"><link rel="icon" href="icon.png"><meta name="theme-color" content="#0f6e64">
+<meta name="claude:search" content="Kişisel not defteri ve hatırlatıcı. Takvim, yazılı, fotoğraflı ve sesli notlar, alışveriş ve film listeleri, randevu ve toplantılar.">
+<style>
+:root{--bg:#f6f5f1;--card:#fff;--tx:#1f2328;--mu:#6b7078;--ac:#0f6e64;--on:#fff;--ln:#dedbd3;box-sizing:border-box;color-scheme:light;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#15181b;--card:#1e2226;--tx:#eceef0;--mu:#9aa1a9;--ac:#55c2b4;--on:#08211e;--ln:#31363c;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#15181b;--card:#1e2226;--tx:#eceef0;--mu:#9aa1a9;--ac:#55c2b4;--on:#08211e;--ln:#31363c;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.4 system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:14px}
+button,input,select,textarea{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--ln);border-radius:8px;padding:8px 10px;max-width:100%}
+button.on,.pri{background:var(--ac);color:var(--on);border-color:var(--ac)}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0;align-items:center}
+#cal{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center}
+#cal button{padding:8px 0}#cal .has{font-weight:700;text-decoration:underline;text-decoration-color:var(--ac);text-decoration-thickness:3px}
+.it{background:var(--card);border:1px solid var(--ln);border-radius:10px;padding:10px;margin:8px 0;overflow-wrap:anywhere}
+.mu{color:var(--mu);font-size:13px}.done b{text-decoration:line-through;color:var(--mu)}
+img{max-width:100%;border-radius:8px;display:block;margin:6px 0}audio{width:100%}
+form>input,form>textarea,form>select{width:100%;margin:4px 0}[hidden]{display:none!important}
+</style></head><body><main>
+<h2 style="margin:4px 0">Defterim</h2><div id="st" class="mu">Yükleniyor…</div>
+<div class="row"><button id="login" class="pri" hidden>Google ile giriş yap</button></div>
+<div class="row" id="tabs"></div>
+<div id="calbox"><div class="row"><button id="prev">‹</button><b id="month" style="flex:1;text-align:center"></b><button id="next">›</button></div><div id="cal"></div></div>
+<div class="row"><button class="pri" id="add" disabled>+ Yeni kayıt</button></div>
+<form id="f" class="it" hidden>
+<select id="type"></select><input id="title" placeholder="Başlık" required><textarea id="text" rows="3" placeholder="Not"></textarea>
+<label class="mu">Tarih / saat (hatırlatma için)</label><input id="when" type="datetime-local">
+<div id="media"><label class="mu">Fotoğraf</label><input id="photo" type="file" accept="image/*">
+<div class="row"><button type="button" id="rec">🎙 Ses kaydet (en fazla 30 sn)</button></div><audio id="prevA" controls hidden></audio></div>
+<div class="row"><button class="pri" id="save">Kaydet</button><button type="button" id="cancel">Vazgeç</button></div></form>
+<div id="list"></div></main>
+<script type="module">
+import{initializeApp}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
+import{getAuth,GoogleAuthProvider,signInWithPopup,onAuthStateChanged}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import{getFirestore,collection,doc,setDoc,deleteDoc,onSnapshot}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+const $=id=>document.getElementById(id),T=['Not','Yapılacak','Alışveriş','Film','Dizi','Şarkı','Randevu','Toplantı'];
+let items=[],unsub,tab='Takvim',day=ymd(new Date()),cur=new Date(),db,edit=null,audio='',mr,path;
+const rung=new Set();
+function ymd(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+function el(tag,txt,cls){const e=document.createElement(tag);if(txt)e.textContent=txt;if(cls)e.className=cls;return e}
+function btn(t,fn,cls){const b=el('button',t,cls);b.type='button';b.onclick=fn;return b}
+T.forEach(t=>$('type').append(new Option(t)));
+function render(){
+$('tabs').replaceChildren(...['Takvim','Tümü',...T].map(t=>btn(t,()=>{tab=t;render()},t===tab?'on':'')));
+$('calbox').hidden=tab!=='Takvim';
+const y=cur.getFullYear(),m=cur.getMonth();$('month').textContent=cur.toLocaleDateString('tr-TR',{month:'long',year:'numeric'});
+const cells=['Pt','Sa','Ça','Pe','Cu','Ct','Pz'].map(s=>el('span',s,'mu'));
+for(let i=(new Date(y,m,1).getDay()+6)%7;i>0;i--)cells.push(el('span'));
+for(let d=1;d<=new Date(y,m+1,0).getDate();d++){const k=ymd(new Date(y,m,d));
+cells.push(btn(d,()=>{day=k;render()},(k===day?'on ':'')+(items.some(x=>x.when&&x.when.startsWith(k))?'has':'')))}
+$('cal').replaceChildren(...cells);
+const L=items.filter(x=>tab==='Tümü'||(tab==='Takvim'?(x.when||'').startsWith(day):x.type===tab)).sort((a,b)=>(a.done-b.done)||(a.when||'9').localeCompare(b.when||'9'));
+$('list').replaceChildren(...L.map(card));
+if(!L.length)$('list').append(el('p','Burada henüz kayıt yok.','mu'))}
+function card(x){const c=el('div','','it'+(x.done?' done':''));
+c.append(el('b',x.title),el('div',x.type+(x.when?' · '+new Date(x.when).toLocaleString('tr-TR',{dateStyle:'medium',timeStyle:'short'}):''),'mu'));
+if(x.text){const t=el('div');t.style.whiteSpace='pre-wrap';x.text.split(/(https?:\/\/\S+)/).forEach((p,i)=>{if(i%2){const a=el('a',p);a.href=p;a.target='_blank';a.rel='noopener';t.append(a)}else t.append(p)});c.append(t)}
+if(x.photo){const i=el('img');i.src=x.photo;c.append(i)}
+if(x.audio){const a=el('audio');a.controls=true;a.src=x.audio;c.append(a)}
+const r=el('div','','row');
+r.append(btn(x.done?'↩ Geri al':'✓ Tamam',()=>put({...x,done:!x.done})),btn('Düzenle',()=>open(x)));
+const del=btn('Sil',async()=>{if(del.textContent==='Sil'){del.textContent='Emin misin?';return}
+try{await deleteDoc(doc(db,path,x.id))}catch(e){fail(e)}});
+r.append(del);if(x.when)r.append(btn('⏰ Telefon takvimine',()=>ics(x)));c.append(r);return c}
+function fail(e){$('st').textContent='İşlem yapılamadı: '+(e.message||e.code||e)}
+async function put(x){const{id,...d}=x;try{await setDoc(doc(db,path,id),d);return true}catch(e){fail(e);return false}}
+function open(x){edit=x;audio=x?x.audio||'':'';$('f').reset();$('f').hidden=false;
+$('type').value=x?x.type:T.includes(tab)?tab:'Not';$('title').value=x?x.title:'';$('text').value=x?x.text:'';
+hint();$('when').value=x?x.when:tab==='Takvim'?day+'T09:00':'';$('prevA').hidden=!audio;$('prevA').src=audio;$('f').scrollIntoView()}
+$('add').onclick=()=>open(null);
+function stop(){if(mr&&mr.state==='recording')mr.stop()}
+$('cancel').onclick=()=>{stop();$('f').hidden=true};
+$('prev').onclick=()=>{cur=new Date(cur.getFullYear(),cur.getMonth()-1,1);render()};
+$('next').onclick=()=>{cur=new Date(cur.getFullYear(),cur.getMonth()+1,1);render()};
+$('rec').onclick=async()=>{if(mr&&mr.state==='recording')return stop();
+try{const s=await navigator.mediaDevices.getUserMedia({audio:true}),parts=[];mr=new MediaRecorder(s,{audioBitsPerSecond:16000});
+mr.ondataavailable=e=>parts.push(e.data);
+mr.onstop=()=>{s.getTracks().forEach(t=>t.stop());$('rec').textContent='🎙 Yeniden kaydet';
+const r=new FileReader();r.onload=()=>{if(r.result.length>180000){alertMsg('Kayıt çok büyük, daha kısa dene.');return}audio=r.result;$('prevA').src=audio;$('prevA').hidden=false};r.readAsDataURL(new Blob(parts,{type:mr.mimeType}))};
+mr.start();$('rec').textContent='⏹ Durdur';const me=mr;setTimeout(()=>{if(me.state==='recording')me.stop()},30000)}
+catch(e){alertMsg('Mikrofon açılamadı.')}};
+function alertMsg(m){$('st').textContent=m}
+$('f').onsubmit=async e=>{e.preventDefault();if(mr&&mr.state==='recording')return alertMsg('Önce kaydı durdur.');
+$('save').disabled=true;let photo=edit?edit.photo||'':'';
+try{const p=$('photo').files[0];if(p)photo=await shrink(p)}catch(err){fail(err);$('save').disabled=false;return}
+const ok=await put({id:edit?edit.id:'n'+Date.now()+Math.random().toString(36).slice(2,6),type:$('type').value,title:$('title').value,text:$('text').value,when:$('when').value,photo,audio,done:edit?edit.done:false});
+$('save').disabled=false;if(ok){$('f').hidden=true;alertMsg('Kaydedildi.')}};
+async function ics(x){const f=d=>d.toISOString().replace(/[-:]|\.\d{3}/g,''),s=new Date(x.when),esc=t=>t.replace(/[\\;,]/g,'\\$&').replace(/\r?\n/g,'\\n');
+const data=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Defterim//TR','BEGIN:VEVENT','UID:'+x.id,'DTSTAMP:'+f(new Date()),'DTSTART:'+f(s),'DTEND:'+f(new Date(+s+36e5)),'SUMMARY:'+esc(x.title),'DESCRIPTION:'+esc(x.text||''),'BEGIN:VALARM','TRIGGER:-PT15M','ACTION:DISPLAY','DESCRIPTION:'+esc(x.title),'END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n');
+try{const a=el('a');a.href=URL.createObjectURL(new Blob([data],{type:'text/calendar'}));a.download='hatirlatma.ics';a.click()}catch(e){fail(e)}}
+setInterval(()=>{const n=Date.now();items.forEach(x=>{const t=+new Date(x.when),k=x.id+x.when;if(x.when&&!x.done&&t<=n&&n-t<36e5&&!rung.has(k)){rung.add(k);alertMsg('🔔 Hatırlatma: '+x.title)}})},15000);
+function hint(){$('text').placeholder={Film:'Bende uyandırdıkları',Dizi:'Kim önerdi, neden?','Şarkı':'Şarkı linki'}[$('type').value]||'Not'}
+$('type').onchange=hint;
+async function shrink(file){const b=await createImageBitmap(file),k=Math.min(1,1000/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=b.width*k;c.height=b.height*k;c.getContext('2d').drawImage(b,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.7)}
+const app=initializeApp({apiKey:"AIzaSyBIrZIvZOADAfU40LM17cIfa5ILjNThZ_s",authDomain:"defterim-4991f.firebaseapp.com",projectId:"defterim-4991f",appId:"1:92079447760:web:dd89ca1e318940f88888d5"});
+const auth=getAuth(app);db=getFirestore(app);
+$('login').onclick=()=>signInWithPopup(auth,new GoogleAuthProvider()).catch(fail);
+onAuthStateChanged(auth,u=>{if(unsub)unsub();items=[];$('login').hidden=!!u;$('add').disabled=true;render();
+if(!u){alertMsg('Giriş yap.');return}
+path='users/'+u.uid+'/items';
+unsub=onSnapshot(collection(db,path),s=>{items=s.docs.map(d=>({...d.data(),id:d.id}));$('add').disabled=false;$('st').textContent='';render()},fail)});
+render();
+</script></body></html>
