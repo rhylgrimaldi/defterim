@@ -27,7 +27,7 @@ form>input,form>textarea,form>select{width:100%;margin:4px 0}[hidden]{display:no
 <div class="row"><button class="pri" id="add" disabled>+ Yeni kayıt</button></div>
 <form id="f" class="it" hidden>
 <select id="type"></select><input id="title" placeholder="Başlık" required><textarea id="text" rows="3" placeholder="Not"></textarea>
-<label class="mu">Tarih / saat (hatırlatma için)</label><input id="when" type="datetime-local">
+<div id="whenbox"><label class="mu">Tarih / saat</label><input id="when" type="datetime-local" style="width:100%"></div>
 <div id="media"><label class="mu">Fotoğraf</label><input id="photo" type="file" accept="image/*">
 <div class="row"><button type="button" id="rec">🎙 Ses kaydet (en fazla 30 sn)</button></div><audio id="prevA" controls hidden></audio></div>
 <div class="row"><button class="pri" id="save">Kaydet</button><button type="button" id="cancel">Vazgeç</button></div></form>
@@ -36,23 +36,23 @@ form>input,form>textarea,form>select{width:100%;margin:4px 0}[hidden]{display:no
 import{initializeApp}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import{getAuth,GoogleAuthProvider,signInWithPopup,onAuthStateChanged}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import{getFirestore,collection,doc,setDoc,deleteDoc,onSnapshot}from'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
-const $=id=>document.getElementById(id),T=['Not','Yapılacak','Alışveriş','Film','Dizi','Şarkı','Randevu','Toplantı'];
-let items=[],unsub,tab='Takvim',day=ymd(new Date()),cur=new Date(),db,edit=null,audio='',mr,path;
+const $=id=>document.getElementById(id),D=['Hatırlatıcı','Randevu','Toplantı','Yapılacak'],T=['Hatırlatıcı','Not','Yapılacak','Alışveriş','Film','Dizi','Şarkı','Randevu','Toplantı'];
+let items=[],unsub,tab='Takvim',day='',cur=new Date(),db,edit=null,audio='',mr,path;
 const rung=new Set();
 function ymd(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 function el(tag,txt,cls){const e=document.createElement(tag);if(txt)e.textContent=txt;if(cls)e.className=cls;return e}
 function btn(t,fn,cls){const b=el('button',t,cls);b.type='button';b.onclick=fn;return b}
 T.forEach(t=>$('type').append(new Option(t)));
 function render(){
-$('tabs').replaceChildren(...['Takvim','Tümü',...T].map(t=>btn(t,()=>{tab=t;render()},t===tab?'on':'')));
+$('tabs').replaceChildren(...['Takvim',...T].map(t=>btn(t,()=>{tab=t;render()},t===tab?'on':'')));
 $('calbox').hidden=tab!=='Takvim';
 const y=cur.getFullYear(),m=cur.getMonth();$('month').textContent=cur.toLocaleDateString('tr-TR',{month:'long',year:'numeric'});
 const cells=['Pt','Sa','Ça','Pe','Cu','Ct','Pz'].map(s=>el('span',s,'mu'));
 for(let i=(new Date(y,m,1).getDay()+6)%7;i>0;i--)cells.push(el('span'));
 for(let d=1;d<=new Date(y,m+1,0).getDate();d++){const k=ymd(new Date(y,m,d));
-cells.push(btn(d,()=>{day=k;render()},(k===day?'on ':'')+(items.some(x=>x.when&&x.when.startsWith(k))?'has':'')))}
+cells.push(btn(d,()=>{day=day===k?'':k;render()},(k===day?'on ':'')+(items.some(x=>x.when&&x.when.startsWith(k))?'has':'')))}
 $('cal').replaceChildren(...cells);
-const L=items.filter(x=>tab==='Tümü'||(tab==='Takvim'?(x.when||'').startsWith(day):x.type===tab)).sort((a,b)=>(a.done-b.done)||(a.when||'9').localeCompare(b.when||'9'));
+const L=items.filter(x=>tab==='Takvim'?(x.when||'').startsWith(day||ymd(cur).slice(0,7)):x.type===tab).sort((a,b)=>(a.done-b.done)||(a.when||'9').localeCompare(b.when||'9'));
 $('list').replaceChildren(...L.map(card));
 if(!L.length)$('list').append(el('p','Burada henüz kayıt yok.','mu'))}
 function card(x){const c=el('div','','it'+(x.done?' done':''));
@@ -68,13 +68,13 @@ r.append(del);if(x.when)r.append(btn('⏰ Telefon takvimine',()=>ics(x)));c.appe
 function fail(e){$('st').textContent='İşlem yapılamadı: '+(e.message||e.code||e)}
 async function put(x){const{id,...d}=x;try{await setDoc(doc(db,path,id),d);return true}catch(e){fail(e);return false}}
 function open(x){edit=x;audio=x?x.audio||'':'';$('f').reset();$('f').hidden=false;
-$('type').value=x?x.type:T.includes(tab)?tab:'Not';$('title').value=x?x.title:'';$('text').value=x?x.text:'';
-hint();$('when').value=x?x.when:tab==='Takvim'?day+'T09:00':'';$('prevA').hidden=!audio;$('prevA').src=audio;$('f').scrollIntoView()}
+$('type').value=x?x.type:T.includes(tab)?tab:'Hatırlatıcı';$('title').value=x?x.title:'';$('text').value=x?x.text:'';
+hint();$('when').value=x?x.when:tab==='Takvim'?(day||ymd(new Date()))+'T09:00':'';$('prevA').hidden=!audio;$('prevA').src=audio;$('f').scrollIntoView()}
 $('add').onclick=()=>open(null);
 function stop(){if(mr&&mr.state==='recording')mr.stop()}
 $('cancel').onclick=()=>{stop();$('f').hidden=true};
-$('prev').onclick=()=>{cur=new Date(cur.getFullYear(),cur.getMonth()-1,1);render()};
-$('next').onclick=()=>{cur=new Date(cur.getFullYear(),cur.getMonth()+1,1);render()};
+$('prev').onclick=()=>{cur=new Date(cur.getFullYear(),cur.getMonth()-1,1);day='';render()};
+$('next').onclick=()=>{cur=new Date(cur.getFullYear(),cur.getMonth()+1,1);day='';render()};
 $('rec').onclick=async()=>{if(mr&&mr.state==='recording')return stop();
 try{const s=await navigator.mediaDevices.getUserMedia({audio:true}),parts=[];mr=new MediaRecorder(s,{audioBitsPerSecond:16000});
 mr.ondataavailable=e=>parts.push(e.data);
@@ -86,13 +86,13 @@ function alertMsg(m){$('st').textContent=m}
 $('f').onsubmit=async e=>{e.preventDefault();if(mr&&mr.state==='recording')return alertMsg('Önce kaydı durdur.');
 $('save').disabled=true;let photo=edit?edit.photo||'':'';
 try{const p=$('photo').files[0];if(p)photo=await shrink(p)}catch(err){fail(err);$('save').disabled=false;return}
-const ok=await put({id:edit?edit.id:'n'+Date.now()+Math.random().toString(36).slice(2,6),type:$('type').value,title:$('title').value,text:$('text').value,when:$('when').value,photo,audio,done:edit?edit.done:false});
+const ok=await put({id:edit?edit.id:'n'+Date.now()+Math.random().toString(36).slice(2,6),type:$('type').value,title:$('title').value,text:$('text').value,when:$('whenbox').hidden?'':$('when').value,photo,audio,done:edit?edit.done:false});
 $('save').disabled=false;if(ok){$('f').hidden=true;alertMsg('Kaydedildi.')}};
 async function ics(x){const f=d=>d.toISOString().replace(/[-:]|\.\d{3}/g,''),s=new Date(x.when),esc=t=>t.replace(/[\\;,]/g,'\\$&').replace(/\r?\n/g,'\\n');
 const data=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Defterim//TR','BEGIN:VEVENT','UID:'+x.id,'DTSTAMP:'+f(new Date()),'DTSTART:'+f(s),'DTEND:'+f(new Date(+s+36e5)),'SUMMARY:'+esc(x.title),'DESCRIPTION:'+esc(x.text||''),'BEGIN:VALARM','TRIGGER:-PT15M','ACTION:DISPLAY','DESCRIPTION:'+esc(x.title),'END:VALARM','END:VEVENT','END:VCALENDAR'].join('\r\n');
 try{const a=el('a');a.href=URL.createObjectURL(new Blob([data],{type:'text/calendar'}));a.download='hatirlatma.ics';a.click()}catch(e){fail(e)}}
 setInterval(()=>{const n=Date.now();items.forEach(x=>{const t=+new Date(x.when),k=x.id+x.when;if(x.when&&!x.done&&t<=n&&n-t<36e5&&!rung.has(k)){rung.add(k);alertMsg('🔔 Hatırlatma: '+x.title)}})},15000);
-function hint(){$('text').placeholder={Film:'Bende uyandırdıkları',Dizi:'Kim önerdi, neden?','Şarkı':'Şarkı linki'}[$('type').value]||'Not'}
+function hint(){$('whenbox').hidden=!D.includes($('type').value)&&!(edit&&edit.when);$('text').placeholder={Film:'Bende uyandırdıkları',Dizi:'Kim önerdi, neden?','Şarkı':'Şarkı linki'}[$('type').value]||'Not'}
 $('type').onchange=hint;
 async function shrink(file){const b=await createImageBitmap(file),k=Math.min(1,1000/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=b.width*k;c.height=b.height*k;c.getContext('2d').drawImage(b,0,0,c.width,c.height);return c.toDataURL('image/jpeg',.7)}
 const app=initializeApp({apiKey:"AIzaSyBIrZIvZOADAfU40LM17cIfa5ILjNThZ_s",authDomain:"defterim-4991f.firebaseapp.com",projectId:"defterim-4991f",appId:"1:92079447760:web:dd89ca1e318940f88888d5"});
